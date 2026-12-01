@@ -15,6 +15,21 @@ At a high level, the cloud config file holds the following information:
 
 The rest of this page will dive into each section and field of the cloud config file in more detail.
 
+## Paravirtual InstancesV2
+
+In paravirtual mode, InstancesV2 is disabled by default. Enable it in the YAML
+file passed to `--cloud-config`:
+
+```yaml
+features:
+  enableParavirtualInstancesV2: true
+```
+
+The CLI flag `--enable-paravirtual-instances-v2` overrides the config value when
+explicitly set. For example, `--enable-paravirtual-instances-v2=false` disables
+InstancesV2 even when the config file enables it. Without either setting,
+paravirtual mode uses Instances V1.
+
 ## Cloud Config Spec
 
 Here's the entire cloud config spec using example values:
