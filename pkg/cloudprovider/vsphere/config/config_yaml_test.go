@@ -96,6 +96,17 @@ func TestReadYAMLConfigSubnetCidr(t *testing.T) {
 	}
 }
 
+func TestReadYAMLConfigIgnoresFeaturesSection(t *testing.T) {
+	config := subnetCidrYAMLConfig + "\nfeatures:\n  - custom-deployment-feature\n"
+	cfg, err := ReadCPIConfigYAML([]byte(config))
+	if err != nil {
+		t.Fatalf("standard vSphere config with an extra features section should parse: %v", err)
+	}
+	if cfg.Nodes.InternalNetworkSubnetCIDR != "192.0.2.0/24" {
+		t.Errorf("incorrect internal network subnet CIDR: %s", cfg.Nodes.InternalNetworkSubnetCIDR)
+	}
+}
+
 func TestReadYAMLConfigNetworkName(t *testing.T) {
 	_, err := ReadCPIConfigYAML(nil)
 	if err == nil {

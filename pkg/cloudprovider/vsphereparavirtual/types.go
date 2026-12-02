@@ -24,14 +24,26 @@ import (
 	k8s "k8s.io/cloud-provider-vsphere/pkg/common/kubernetes"
 )
 
+// paravirtualCloudConfig keeps paravirtual features local while preserving
+// decoding of existing cloud config fields.
+type paravirtualCloudConfig struct {
+	cpcfg.Config
+
+	Features struct {
+		// A pointer distinguishes an explicit YAML false from an omitted setting.
+		EnableParavirtualInstancesV2 *bool `json:"enableParavirtualInstancesV2"`
+	} `json:"features"`
+}
+
 // VSphereParavirtual is an implementation of cloud provider Interface for vsphere paravirtual.
 type VSphereParavirtual struct {
-	cfg            *cpcfg.Config
+	cfg            *paravirtualCloudConfig
 	ownerReference *metav1.OwnerReference
 	client         clientset.Interface
 	informMgr      *k8s.InformerManager
 	loadBalancer   cloudprovider.LoadBalancer
 	instances      cloudprovider.Instances
+	instancesV2    cloudprovider.InstancesV2
 	routes         RoutesProvider
 	zones          cloudprovider.Zones
 }
