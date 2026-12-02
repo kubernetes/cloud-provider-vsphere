@@ -535,12 +535,12 @@ func TestInstancesV2_FeatureFlagAndPrecedence(t *testing.T) {
 		wantEnabled bool
 		wantError   bool
 	}{
-		{name: "disabled by default", config: "{}"},
+		{name: "enabled by default", config: "{}", wantEnabled: true},
 		{name: "feature config disables", config: "features:\n  enableParavirtualInstancesV2: false\n"},
 		{name: "feature config enables", config: "features:\n  enableParavirtualInstancesV2: true\n", wantEnabled: true},
 		{name: "CLI disables despite config", config: "features:\n  enableParavirtualInstancesV2: true\n", args: []string{"--enable-paravirtual-instances-v2=false"}},
 		{name: "CLI enables despite config", config: "features:\n  enableParavirtualInstancesV2: false\n", args: []string{"--enable-paravirtual-instances-v2=true"}, wantEnabled: true},
-		{name: "CLI overrides feature config", config: "features:\n  enableParavirtualInstancesV2: true\n", args: []string{"--enable-paravirtual-instances-v2=false"}},
+		{name: "CLI disables without config setting", config: "{}", args: []string{"--enable-paravirtual-instances-v2=false"}},
 		{name: "CLI enables without config setting", config: "{}", args: []string{"--enable-paravirtual-instances-v2=true"}, wantEnabled: true},
 		{name: "invalid feature value", config: "features:\n  enableParavirtualInstancesV2: invalid\n", wantError: true},
 		{name: "invalid features section type", config: "features: [custom-deployment-feature]", wantError: true},
@@ -555,7 +555,6 @@ func TestInstancesV2_FeatureFlagAndPrecedence(t *testing.T) {
 				flag.CommandLine, pflag.CommandLine = oldGoFlags, oldPflags
 				enableParavirtualInstancesV2 = oldEnabled
 			})
-			enableParavirtualInstancesV2 = false
 			flag.CommandLine = flag.NewFlagSet(t.Name(), flag.ContinueOnError)
 			// Isolate each case's explicit flag state while parsing into the
 			// same value the production provider reads.

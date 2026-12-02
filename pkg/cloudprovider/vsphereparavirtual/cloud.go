@@ -129,7 +129,7 @@ func init() {
 			"IPv6 or dual-stack with the route controller additionally requires --enable-vpc-mode=true.")
 	flag.BoolVar(&loadBalancerDisabled, "disable-load-balancer", false, "Disable provisioning and management of load balancers for Kubernetes Services.")
 	flag.BoolVar(&nodeRoutesDisabled, "disable-node-routes", false, "Disable management of Kubernetes node routes.")
-	flag.BoolVar(&enableParavirtualInstancesV2, "enable-paravirtual-instances-v2", false, "If true, expose the InstancesV2 interface in paravirtual mode.")
+	flag.BoolVar(&enableParavirtualInstancesV2, "enable-paravirtual-instances-v2", true, "If true, expose the InstancesV2 interface in paravirtual mode.")
 }
 
 // newVSphereParavirtual creates a new VSphereParavirtual cloud provider from the given config.
@@ -160,8 +160,8 @@ func isFlagPassed(name string) bool {
 
 // isInstancesV2Enabled lets operators override the mounted YAML config with an
 // explicit CLI value, including false for rollback. The YAML setting applies
-// when the flag is omitted. With neither setting, V1 remains the default so
-// existing deployments keep their node discovery behavior on upgrade.
+// when the flag is omitted. This test branch defaults to V2 so clusters can
+// exercise the new discovery path without changing their configuration.
 func (cp *VSphereParavirtual) isInstancesV2Enabled() bool {
 	if isFlagPassed("enable-paravirtual-instances-v2") {
 		return enableParavirtualInstancesV2
