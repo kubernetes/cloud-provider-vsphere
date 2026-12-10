@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/spf13/pflag"
 	cloudprovider "k8s.io/cloud-provider"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/yaml"
@@ -30,7 +31,6 @@ import (
 	"k8s.io/cloud-provider-vsphere/pkg/cloudprovider/vsphereparavirtual/controllers/routablepod"
 	"k8s.io/cloud-provider-vsphere/pkg/cloudprovider/vsphereparavirtual/vmoperator/factory"
 	"k8s.io/cloud-provider-vsphere/pkg/cloudprovider/vsphereparavirtual/vmservice"
-	cpcfg "k8s.io/cloud-provider-vsphere/pkg/common/config"
 	k8s "k8s.io/cloud-provider-vsphere/pkg/common/kubernetes"
 )
 
@@ -85,6 +85,10 @@ var (
 	// supervisorVMOPIPv6Support declares Supervisor VM Operator IPv6/dual-stack
 	// support (WorkloadIPv6), independently of the Guest cluster IP family.
 	supervisorVMOPIPv6Support bool
+
+	// enableParavirtualInstancesV2 holds the CLI value so operators can
+	// override the cloud config during rollout or rollback.
+	enableParavirtualInstancesV2 bool
 )
 
 func init() {
@@ -99,7 +103,7 @@ func init() {
 			return nil, fmt.Errorf("unable to read cloud configuration from %q [%v]", config, err)
 		}
 
-		var cfg cpcfg.Config
+		var cfg paravirtualCloudConfig
 		err = yaml.Unmarshal(data, &cfg)
 		if err != nil {
 			// we got an error where the decode wasn't related to a missing type
@@ -125,15 +129,49 @@ func init() {
 			"IPv6 or dual-stack with the route controller additionally requires --enable-vpc-mode=true.")
 	flag.BoolVar(&loadBalancerDisabled, "disable-load-balancer", false, "Disable provisioning and management of load balancers for Kubernetes Services.")
 	flag.BoolVar(&nodeRoutesDisabled, "disable-node-routes", false, "Disable management of Kubernetes node routes.")
+	flag.BoolVar(&enableParavirtualInstancesV2, "enable-paravirtual-instances-v2", false, "If true, expose the InstancesV2 interface in paravirtual mode.")
 }
 
 // newVSphereParavirtual creates a new VSphereParavirtual cloud provider from the given config.
-func newVSphereParavirtual(cfg *cpcfg.Config) (*VSphereParavirtual, error) {
+func newVSphereParavirtual(cfg *paravirtualCloudConfig) (*VSphereParavirtual, error) {
 	cp := &VSphereParavirtual{
 		cfg: cfg,
 	}
 
 	return cp, nil
+}
+
+// isFlagPassed distinguishes an omitted flag from an explicitly supplied value,
+// even when that value equals the default.
+// The CCM's Cobra parser records imported Go flags in pflag, while direct Go
+// flag parsing records them in flag.CommandLine.
+func isFlagPassed(name string) bool {
+	if f := pflag.CommandLine.Lookup(name); f != nil && f.Changed {
+		return true
+	}
+	found := false
+	flag.CommandLine.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
+}
+
+// isInstancesV2Enabled lets operators override the mounted YAML config with an
+// explicit CLI value, including false for rollback. The YAML setting applies
+// when the flag is omitted. With neither setting, V1 remains the default so
+// existing deployments keep their node discovery behavior on upgrade.
+func (cp *VSphereParavirtual) isInstancesV2Enabled() bool {
+	if isFlagPassed("enable-paravirtual-instances-v2") {
+		return enableParavirtualInstancesV2
+	}
+
+	if cp.cfg != nil && cp.cfg.Features.EnableParavirtualInstancesV2 != nil {
+		return *cp.cfg.Features.EnableParavirtualInstancesV2
+	}
+
+	return enableParavirtualInstancesV2
 }
 
 // Initialize initializes the vSphere paravirtual cloud provider.
@@ -220,6 +258,17 @@ func (cp *VSphereParavirtual) Initialize(clientBuilder cloudprovider.ControllerC
 	}
 	cp.instances = instances
 
+	if cp.isInstancesV2Enabled() {
+		klog.Info("InstancesV2 is enabled for vSphere paravirtual cloud provider")
+		instancesV2, err := NewInstancesV2(clusterNS, vmopClient, string(resolvedClusterIPFamily))
+		if err != nil {
+			klog.Errorf("Failed to init InstancesV2: %v", err)
+		}
+		cp.instancesV2 = instancesV2
+	} else {
+		klog.Info("InstancesV2 is disabled for vSphere paravirtual cloud provider; falling back to v1 Instances")
+	}
+
 	if RouteEnabled {
 		klog.V(0).Info("Starting routable pod controllers")
 
@@ -263,9 +312,13 @@ func (cp *VSphereParavirtual) Instances() (cloudprovider.Instances, bool) {
 	return cp.instances, true
 }
 
-// InstancesV2 returns an implementation of cloudprovider.InstancesV2.
-// Not implemented; the CPI uses the v1 Instances interface instead.
+// InstancesV2 advertises V2 after opt-in and initialization. Kubernetes prefers
+// V2 when available, so direct callers can retain access to Instances and Zones.
 func (cp *VSphereParavirtual) InstancesV2() (cloudprovider.InstancesV2, bool) {
+	if cp.isInstancesV2Enabled() && cp.instancesV2 != nil {
+		klog.V(1).Info("Enabling InstancesV2 interface on vsphere paravirtual cloud provider")
+		return cp.instancesV2, true
+	}
 	return nil, false
 }
 

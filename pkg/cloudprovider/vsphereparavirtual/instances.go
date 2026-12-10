@@ -53,23 +53,18 @@ const (
 	powerStateOff = vmoptypes.PowerStatePoweredOff
 )
 
-// DiscoverNodeBackoff is set to be the same with https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/cloud/node_controller.go#L83
+// DiscoverNodeBackoff limits each VM lookup to three attempts so transient
+// failures can recover without repeatedly listing all VMs in the namespace.
 var DiscoverNodeBackoff = wait.Backoff{
-	Steps:    20,
+	Steps:    3,
 	Duration: 50 * time.Millisecond,
+	Factor:   2,
 	Jitter:   1.0,
 }
 
 var (
 	errBiosUUIDEmpty = errors.New("discovered Bios UUID is empty")
 )
-
-// checkError reports whether err is non-nil. It is used as a predicate by the
-// vmoperator informer machinery (see vmoperator.go). Prefer direct err != nil
-// checks in all other call sites.
-func checkError(err error) bool {
-	return err != nil
-}
 
 // discoverNodeByProviderID takes a ProviderID and returns a VirtualMachineInfo if one exists, or nil otherwise
 // VirtualMachine not found is not an error
