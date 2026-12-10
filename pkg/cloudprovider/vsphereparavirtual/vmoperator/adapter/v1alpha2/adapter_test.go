@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	vmopv1 "github.com/vmware-tanzu/vm-operator/api/v1alpha2"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -173,6 +174,7 @@ func TestAdapter_VirtualMachines_GetByBiosUUID(t *testing.T) {
 		seedVMs      []*vmopv1.VirtualMachine
 		queryUUID    string
 		expectedName string
+		expectedUUID string
 		expectNil    bool
 	}{
 		{
@@ -189,6 +191,19 @@ func TestAdapter_VirtualMachines_GetByBiosUUID(t *testing.T) {
 			},
 			queryUUID:    "uuid-b",
 			expectedName: "vm-b",
+			expectedUUID: "uuid-b",
+		},
+		{
+			name: "matches BiosUUID with different letter casing",
+			seedVMs: []*vmopv1.VirtualMachine{
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "vm-mixed-case", Namespace: testNS},
+					Status:     vmopv1.VirtualMachineStatus{BiosUUID: "1BBF49A7-fbce-4502-BB4C-4c3544cacc9e"},
+				},
+			},
+			queryUUID:    "1bbf49a7-fbce-4502-bb4c-4c3544cacc9e",
+			expectedName: "vm-mixed-case",
+			expectedUUID: "1BBF49A7-fbce-4502-BB4C-4c3544cacc9e",
 		},
 		{
 			name: "returns nil when no VM matches BiosUUID",
@@ -229,9 +244,9 @@ func TestAdapter_VirtualMachines_GetByBiosUUID(t *testing.T) {
 				assert.Nil(t, info)
 				return
 			}
-			assert.NotNil(t, info)
+			require.NotNil(t, info)
 			assert.Equal(t, tc.expectedName, info.Name)
-			assert.Equal(t, tc.queryUUID, info.BiosUUID)
+			assert.Equal(t, tc.expectedUUID, info.BiosUUID)
 		})
 	}
 }

@@ -21,6 +21,7 @@ package v1alpha5
 
 import (
 	"context"
+	"strings"
 
 	vmopv5 "github.com/vmware-tanzu/vm-operator/api/v1alpha5"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -114,7 +115,7 @@ func (v *virtualMachines) GetByBiosUUID(ctx context.Context, namespace, biosUUID
 		return nil, err
 	}
 	for i := range list.Items {
-		if list.Items[i].Status.BiosUUID == biosUUID {
+		if strings.EqualFold(list.Items[i].Status.BiosUUID, biosUUID) {
 			return vmToInfo(&list.Items[i]), nil
 		}
 	}

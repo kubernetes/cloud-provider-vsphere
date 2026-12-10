@@ -22,6 +22,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/spf13/pflag"
@@ -29,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 	vmopv1 "github.com/vmware-tanzu/vm-operator/api/v1alpha2"
 	v1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -99,6 +101,62 @@ func TestNewInstancesV2(t *testing.T) {
 	var _ cloudprovider.InstancesV2 = instV2
 }
 
+func TestInstanceDiscoveryRetries(t *testing.T) {
+	vm := createTestVM("node-1", testClusterNameSpace, testVMUUID)
+	node := &v1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: vm.Name},
+		Spec:       v1.NodeSpec{ProviderID: testProviderID},
+	}
+	for _, tc := range []struct {
+		name    string
+		err     error
+		retries bool
+	}{
+		{name: "throttled", err: apierrors.NewTooManyRequests("throttled", 0)},
+		{name: "forbidden", err: apierrors.NewForbidden(clientv2.VirtualMachineGVR.GroupResource(), vm.Name, errors.New("denied"))},
+		{name: "unauthorized", err: apierrors.NewUnauthorized("unauthorized")},
+		{name: "canceled", err: context.Canceled},
+		{name: "server requested delay", err: apierrors.NewServerTimeout(clientv2.VirtualMachineGVR.GroupResource(), "read", 1)},
+		{name: "internal error", err: apierrors.NewInternalError(errors.New("temporary error")), retries: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, verb := range []string{"list", "get"} {
+				t.Run(verb, func(t *testing.T) {
+					instV2, fc, err := initTestV2([]*vmopv1.VirtualMachine{vm}, "")
+					require.NoError(t, err)
+					instV1, err := NewInstances(testClusterNameSpace, instV2.vmClient, ClusterIPFamilyIPv4)
+					require.NoError(t, err)
+					attempts := 0
+					fc.ClearActions()
+					fc.PrependReactor(verb, "virtualmachines", func(clientgotesting.Action) (bool, runtime.Object, error) {
+						attempts++
+						if tc.retries && attempts > 1 {
+							return false, nil, nil
+						}
+						return true, nil, tc.err
+					})
+
+					var exists bool
+					if verb == "list" {
+						exists, err = instV1.InstanceExistsByProviderID(t.Context(), node.Spec.ProviderID)
+					} else {
+						exists, err = instV2.InstanceExists(t.Context(), node)
+					}
+					if tc.retries {
+						assert.NoError(t, err)
+						assert.True(t, exists)
+						assert.Len(t, fc.Actions(), 2)
+					} else {
+						assert.ErrorIs(t, err, tc.err)
+						assert.False(t, exists)
+						assert.Len(t, fc.Actions(), 1)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestInstancesV2_InstanceExists(t *testing.T) {
 	ctx := context.Background()
 
@@ -142,7 +200,7 @@ func TestInstancesV2_InstanceExists(t *testing.T) {
 	})
 
 	t.Run("Fallback by ProviderID when node.Name does not match VM name (hostname override)", func(t *testing.T) {
-		vm := createTestVM("vm-actual", testClusterNameSpace, testVMUUID)
+		vm := createTestVM("vm-actual", testClusterNameSpace, strings.ToUpper(testVMUUID))
 		inst, _, err := initTestV2([]*vmopv1.VirtualMachine{vm}, "")
 		require.NoError(t, err)
 
@@ -188,36 +246,24 @@ func TestInstancesV2_InstanceExists(t *testing.T) {
 		}, fc.Actions())
 	})
 
-	t.Run("provider ID lookup after a name GET error", func(t *testing.T) {
+	t.Run("returns name GET error without listing VMs", func(t *testing.T) {
 		getErr := errors.New("VM lookup by name failed")
-		for _, tt := range []struct {
-			name       string
-			vms        []*vmopv1.VirtualMachine
-			wantExists bool
-			wantErr    error
-		}{
-			{
-				name:       "provider ID identifies the VM",
-				vms:        []*vmopv1.VirtualMachine{createTestVM("vm-actual", testClusterNameSpace, testVMUUID)},
-				wantExists: true,
-			},
-			{name: "no UUID match leaves identity unverified", wantErr: getErr},
-		} {
-			t.Run(tt.name, func(t *testing.T) {
-				inst, fc, err := initTestV2(tt.vms, "")
-				require.NoError(t, err)
-				fc.PrependReactor("get", "virtualmachines", func(clientgotesting.Action) (bool, runtime.Object, error) {
-					return true, nil, getErr
-				})
-				node := &v1.Node{
-					ObjectMeta: metav1.ObjectMeta{Name: "node-1"},
-					Spec:       v1.NodeSpec{ProviderID: testProviderID},
-				}
+		vm := createTestVM("vm-actual", testClusterNameSpace, testVMUUID)
+		inst, fc, err := initTestV2([]*vmopv1.VirtualMachine{vm}, "")
+		require.NoError(t, err)
+		fc.PrependReactor("get", "virtualmachines", func(clientgotesting.Action) (bool, runtime.Object, error) {
+			return true, nil, getErr
+		})
+		node := &v1.Node{
+			ObjectMeta: metav1.ObjectMeta{Name: "node-1"},
+			Spec:       v1.NodeSpec{ProviderID: testProviderID},
+		}
 
-				exists, err := inst.InstanceExists(ctx, node)
-				assert.ErrorIs(t, err, tt.wantErr)
-				assert.Equal(t, tt.wantExists, exists)
-			})
+		exists, err := inst.InstanceExists(ctx, node)
+		assert.ErrorIs(t, err, getErr)
+		assert.False(t, exists)
+		for _, action := range fc.Actions() {
+			assert.NotEqual(t, "list", action.GetVerb())
 		}
 	})
 

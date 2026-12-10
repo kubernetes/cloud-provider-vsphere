@@ -50,8 +50,8 @@ func NewInstancesV2(clusterNS string, vmClient vmop.Interface, clusterIPFamily s
 
 // discoverVM looks up the VM by node name. A replacement VM can reuse that
 // name, so discovery verifies the BIOS UUID against the node's provider ID
-// when present. If the name lookup fails to identify the VM, discovery falls
-// back to the provider ID when available.
+// when present. If the name lookup finds no VM or cannot verify its identity,
+// discovery falls back to the provider ID when available.
 func (i *instancesV2) discoverVM(ctx context.Context, node *v1.Node) (*vmoptypes.VirtualMachineInfo, error) {
 	if node == nil {
 		return nil, nil
@@ -63,23 +63,24 @@ func (i *instancesV2) discoverVM(ctx context.Context, node *v1.Node) (*vmoptypes
 		return nil, fmt.Errorf("provider ID %q for node %q has no BIOS UUID", providerID, node.Name)
 	}
 
-	var nameLookupErr error
+	var identityErr error
 	if node.Name != "" {
 		vm, err := discoverNodeByName(ctx, types.NodeName(node.Name), i.namespace, i.vmClient)
 		if err != nil {
-			nameLookupErr = fmt.Errorf("lookup VM by node name %q: %w", node.Name, err)
-		} else if vm != nil {
+			return nil, fmt.Errorf("lookup VM by node name %q: %w", node.Name, err)
+		}
+		if vm != nil {
 			if providerID == "" || strings.EqualFold(vm.BiosUUID, expectedUUID) {
 				return vm, nil
 			}
 			if vm.BiosUUID == "" {
-				nameLookupErr = fmt.Errorf("VM %q for node %q has no BIOS UUID to verify provider ID %q", vm.Name, node.Name, providerID)
+				identityErr = fmt.Errorf("VM %q for node %q has no BIOS UUID to verify provider ID %q", vm.Name, node.Name, providerID)
 			}
 		}
 	}
 
 	if providerID == "" {
-		return nil, nameLookupErr
+		return nil, nil
 	}
 
 	vm, err := discoverNodeByProviderID(ctx, providerID, i.namespace, i.vmClient)
@@ -89,9 +90,9 @@ func (i *instancesV2) discoverVM(ctx context.Context, node *v1.Node) (*vmoptypes
 	if vm != nil {
 		return vm, nil
 	}
-	// VM Operator can publish a VM before its BIOS UUID is ready. A UUID miss
-	// leaves the VM's identity uncertain after a failed GET or an empty VM UUID.
-	return nil, nameLookupErr
+	// VM Operator can publish a VM before its BIOS UUID is ready. If that VM
+	// matched the node name, a UUID miss still leaves its identity uncertain.
+	return nil, identityErr
 }
 
 // InstanceExists returns an error when discovery cannot establish whether the

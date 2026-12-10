@@ -21,11 +21,39 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
 
 	vmop "k8s.io/cloud-provider-vsphere/pkg/cloudprovider/vsphereparavirtual/vmoperator"
 	vmoptypes "k8s.io/cloud-provider-vsphere/pkg/cloudprovider/vsphereparavirtual/vmoperator/types"
-	"k8s.io/cloud-provider-vsphere/pkg/util"
 )
+
+// retryVMDiscovery retries selected transient API failures. Let the caller
+// decide when to try again if the API server throttles us or requests a delay.
+func retryVMDiscovery(ctx context.Context, lookup func(context.Context) error) error {
+	var lastErr error
+	err := wait.ExponentialBackoffWithContext(ctx, DiscoverNodeBackoff, func(ctx context.Context) (bool, error) {
+		err := lookup(ctx)
+		if err == nil {
+			return true, nil
+		}
+		if apierrors.IsTooManyRequests(err) {
+			return false, err
+		}
+		if seconds, _ := apierrors.SuggestsClientDelay(err); seconds > 0 {
+			return false, err
+		}
+		if apierrors.IsInternalError(err) || apierrors.IsServiceUnavailable(err) ||
+			apierrors.IsTimeout(err) || apierrors.IsServerTimeout(err) {
+			lastErr = err
+			return false, nil
+		}
+		return false, err
+	})
+	if err == wait.ErrWaitTimeout && lastErr != nil {
+		return lastErr
+	}
+	return err
+}
 
 // discoverNodeByProviderID takes a ProviderID and returns a VirtualMachineInfo if one exists, or nil otherwise.
 // VirtualMachine not found is not an error.
@@ -42,20 +70,15 @@ func discoverNodeByProviderID(ctx context.Context, providerID string, namespace 
 
 	var discoveredNode *vmoptypes.VirtualMachineInfo
 
-	// Adding Retry here because there is no retry in caller from node controller
-	// https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/cloud/node_controller.go#L368
-	err := util.RetryOnError(
-		DiscoverNodeBackoff,
-		checkError,
-		func() error {
-			// GetByBiosUUID returns (nil, nil) for an empty UUID per its contract.
-			vm, err := vmClient.VirtualMachines().GetByBiosUUID(ctx, namespace, uuid)
-			if err != nil {
-				return err
-			}
-			discoveredNode = vm
-			return nil
-		})
+	err := retryVMDiscovery(ctx, func(ctx context.Context) error {
+		// GetByBiosUUID returns (nil, nil) for an empty UUID per its contract.
+		vm, err := vmClient.VirtualMachines().GetByBiosUUID(ctx, namespace, uuid)
+		if err != nil {
+			return err
+		}
+		discoveredNode = vm
+		return nil
+	})
 
 	return discoveredNode, err
 }
@@ -65,22 +88,17 @@ func discoverNodeByProviderID(ctx context.Context, providerID string, namespace 
 func discoverNodeByName(ctx context.Context, name types.NodeName, namespace string, vmClient vmop.Interface) (*vmoptypes.VirtualMachineInfo, error) {
 	var discoveredNode *vmoptypes.VirtualMachineInfo
 
-	// Adding Retry here because there is no retry in caller from node controller
-	// https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/cloud/node_controller.go#L368
-	err := util.RetryOnError(
-		DiscoverNodeBackoff,
-		checkError,
-		func() error {
-			vm, err := vmClient.VirtualMachines().Get(ctx, namespace, string(name))
-			if err != nil {
-				if apierrors.IsNotFound(err) {
-					return nil
-				}
-				return err
-			}
-			discoveredNode = vm
+	err := retryVMDiscovery(ctx, func(ctx context.Context) error {
+		vm, err := vmClient.VirtualMachines().Get(ctx, namespace, string(name))
+		if apierrors.IsNotFound(err) {
 			return nil
-		})
+		}
+		if err != nil {
+			return err
+		}
+		discoveredNode = vm
+		return nil
+	})
 
 	return discoveredNode, err
 }
