@@ -30,8 +30,8 @@ Version matrix:
 | v1.36.X            | v1.36.X                                | release-1.36          |
 | v1.35.X            | v1.35.X                                | release-1.35          |
 
-We maintain CPI compatibility for the current Kubernetes minor release and the
-previous three releases (N through N-3).
+We maintain CPI compatibility for the current CPI minor release and the
+previous three minor releases (N through N-3).
 
 Our current support policy is that when a new Kubernetes release comes out, we will bump our k8s dependencies to the new version and cut a new release for CPI, e.g. CPI v1.22.x was released after k8s v1.22 comes out.
 
