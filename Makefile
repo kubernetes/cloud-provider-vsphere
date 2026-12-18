@@ -25,14 +25,14 @@ export BRANCH_NAME ?= $(shell git rev-parse --abbrev-ref HEAD)
 TRACE ?= 0
 
 # Directories.
-TEST_DIR := test
+TEST_DIR := test/e2e
 TOOLS_DIR := $(abspath hack/tools)
 TOOLS_BIN_DIR := $(TOOLS_DIR)/bin
 
 #
 # Go.
 #
-GO_VERSION ?= 1.27.4
+GO_VERSION ?= 1.27.5
 
 # Binaries
 GO_INSTALL := ./hack/go-install.sh
