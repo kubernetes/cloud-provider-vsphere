@@ -25,15 +25,13 @@ Version matrix:
 
 | Kubernetes Version | vSphere Cloud Provider Release Version | Cloud Provider Branch |
 |--------------------|----------------------------------------|-----------------------|
+| v1.38.X            | v1.38.X                                | release-1.38          |
 | v1.37.X            | v1.37.X                                | release-1.37          |
 | v1.36.X            | v1.36.X                                | release-1.36          |
 | v1.35.X            | v1.35.X                                | release-1.35          |
-| v1.34.X            | v1.34.X                                | release-1.34          |
-| v1.33.X            | v1.33.X                                | release-1.33          |
-| v1.32.X            | v1.32.X                                | release-1.32          |
-| v1.31.X            | v1.31.X                                | release-1.31          |
-| v1.30.X            | v1.30.X                                | release-1.30          |
-| v1.29.X            | v1.29.X                                | release-1.29          |
+
+We maintain CPI compatibility for the current CPI minor release and the
+previous three minor releases (N through N-3).
 
 Our current support policy is that when a new Kubernetes release comes out, we will bump our k8s dependencies to the new version and cut a new release for CPI, e.g. CPI v1.22.x was released after k8s v1.22 comes out.
 
