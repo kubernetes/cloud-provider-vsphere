@@ -2,6 +2,25 @@ apiVersion: v1
 entries:
   vsphere-cpi:
   - apiVersion: v2
+    appVersion: 1.38.0
+    created: "2026-12-18T06:28:10.086305889Z"
+    description: A Helm chart for vSphere Cloud Provider Interface Manager (CPI)
+    digest: e3e2db105b54ec41ff730aab2a137c2ab39ca6e30773c1477bd5a006369e5ce7
+    home: https://github.com/kubernetes/cloud-provider-vsphere
+    icon: https://raw.githubusercontent.com/kubernetes/cloud-provider-vsphere/master/docs/vmware_logo.png
+    keywords:
+    - vsphere
+    - vmware
+    - cloud
+    - provider
+    - cpi
+    name: vsphere-cpi
+    sources:
+    - https://github.com/kubernetes/cloud-provider-vsphere
+    urls:
+    - https://github.com/kubernetes/cloud-provider-vsphere/releases/download/vsphere-cpi-chart-1.38.0/vsphere-cpi-1.38.0.tgz
+    version: 1.38.0
+  - apiVersion: v2
     appVersion: 1.36.0
     created: "2026-07-17T14:26:56.015573+03:30"
     description: A Helm chart for vSphere Cloud Provider Interface Manager (CPI)
@@ -305,4 +324,4 @@ entries:
     urls:
     - https://kubernetes.github.io/cloud-provider-vsphere/charts/vsphere-cpi-1.24.1.tgz
     version: 1.24.1
-generated: "2025-09-16T11:36:02.621239+08:00"
+generated: "2026-12-18T06:28:10.086427215Z"
