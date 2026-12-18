@@ -196,6 +196,20 @@ var _ = Describe("Deploy cloud provider vSphere with helm", func() {
 			output, err := cmd.CombinedOutput()
 			klog.Infof("Helm upgrade output: %s\n", string(output))
 			Expect(err).NotTo(HaveOccurred(), string(output))
+
+			DeferCleanup(func() {
+				By("Restore the CPI configuration after the nodes config check")
+				rollbackCmd := exec.Command(
+					"helm", "rollback", daemonsetName,
+					"--namespace", namespace,
+					"--wait",
+					"--timeout", "5m",
+				)
+				rollbackCmd.Env = append(os.Environ(), fmt.Sprintf("KUBECONFIG=%s", workloadKubeconfig))
+				rollbackOutput, rollbackErr := rollbackCmd.CombinedOutput()
+				klog.Infof("Helm rollback output: %s\n", string(rollbackOutput))
+				Expect(rollbackErr).NotTo(HaveOccurred(), string(rollbackOutput))
+			})
 		})
 
 		By("Wait for CPI daemonset to become available after upgrade", func() {
