@@ -15,8 +15,8 @@ replace sigs.k8s.io/cluster-api-provider-vsphere/test => sigs.k8s.io/cluster-api
 replace sigs.k8s.io/cluster-api/test => sigs.k8s.io/cluster-api/test v1.15.0-beta.0
 
 require (
-	github.com/onsi/ginkgo/v2 v2.38.0
-	github.com/onsi/gomega v1.46.0
+	github.com/onsi/ginkgo/v2 v2.39.0
+	github.com/onsi/gomega v1.47.0
 	github.com/vmware/govmomi v0.56.2
 	golang.org/x/crypto v0.61.0
 	k8s.io/api v0.37.4
