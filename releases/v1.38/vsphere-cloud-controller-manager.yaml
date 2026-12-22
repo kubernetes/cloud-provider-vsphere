@@ -37,8 +37,9 @@ data:
     # Global properties in this section will be used for all specified vCenters unless overriden in VirtualCenter section.
     global:
       port: 443
-      # set insecureFlag to true if the vCenter uses a self-signed cert
-      insecureFlag: true
+      # The vCenter certificate is verified by default. If it is self-signed or signed by a private CA,
+      # set caFile or thumbprint (see releases/README.md) instead of turning verification off.
+      insecureFlag: false
       # settings for using k8s secret
       secretName: vsphere-cloud-secret
       secretNamespace: kube-system
