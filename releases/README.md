@@ -65,8 +65,9 @@ data:
     # Global properties in this section will be used for all specified vCenters unless overriden in VirtualCenter section.
     global:
       port: 443
-      # set insecureFlag to true if the vCenter uses a self-signed cert
-      insecureFlag: true
+      # The vCenter certificate is verified by default. If it is self-signed or signed by a private CA,
+      # set caFile or thumbprint (see releases/README.md) instead of turning verification off.
+      insecureFlag: false
       # settings for using k8s secret
       secretName: vsphere-cloud-secret
       secretNamespace: kube-system
@@ -94,6 +95,31 @@ data:
 ---
 ...
 ```
+
+#### Trusting a self-signed or private CA certificate
+
+The example verifies the vCenter certificate. If your vCenter uses a self-signed certificate or one signed by a private CA, do one of the following:
+
+* Set `caFile` to a PEM file with the CA certificate. The `vsphere-cloud-config` ConfigMap is mounted at `/etc/cloud`, so the certificate can be another key in it:
+
+  ```yaml
+  data:
+    vcenter-ca.crt: |
+      -----BEGIN CERTIFICATE-----
+      ...
+      -----END CERTIFICATE-----
+    vsphere.conf: |
+      global:
+        port: 443
+        insecureFlag: false
+        caFile: /etc/cloud/vcenter-ca.crt
+  ```
+
+* Set `thumbprint` to the thumbprint of the vCenter certificate. Get it from a trusted source, such as the vCenter host itself, not from an unverified connection. With more than one vCenter, set it in each `vcenter` entry.
+
+`insecureFlag: true` turns certificate verification off, which lets anyone on the network path impersonate the vCenter and read its credentials. Use it only for testing.
+
+**NOTE:** Earlier versions of this example set `insecureFlag: true`. If you copied it and your vCenter certificate is not signed by a CA the controller already trusts, set `caFile` or `thumbprint` before you switch to `false`, or the controller will fail to connect.
 
 ### Step 3: Now you can apply the release manifest (with updated values in Secret and ConfigMap)
 
