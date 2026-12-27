@@ -18,6 +18,8 @@ package connectionmanager
 
 import (
 	"context"
+	"crypto/tls"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -25,7 +27,13 @@ import (
 	"github.com/vmware/govmomi/simulator"
 	"github.com/vmware/govmomi/vapi/rest"
 	"github.com/vmware/govmomi/vapi/tags"
+	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	corelisters "k8s.io/client-go/listers/core/v1"
+	"k8s.io/client-go/tools/cache"
 
+	vcfg "k8s.io/cloud-provider-vsphere/pkg/common/config"
+	"k8s.io/cloud-provider-vsphere/pkg/common/credentialmanager"
 	"k8s.io/cloud-provider-vsphere/pkg/common/vclib"
 )
 
@@ -259,5 +267,106 @@ func TestLookupZoneByMoref(t *testing.T) {
 	}
 	if !strings.EqualFold("k8s-zone-US-east", zone) {
 		t.Errorf("Region value mismatch k8s-zone-US-east != %s", zone)
+	}
+}
+
+func newTestCredentialManager(t *testing.T, server, user, password string) *credentialmanager.CredentialManager {
+	t.Helper()
+	indexer := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc})
+	secret := &v1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "vsphere-creds", Namespace: "kube-system", ResourceVersion: "1"},
+		Data: map[string][]byte{
+			server + ".username": []byte(user),
+			server + ".password": []byte(password),
+		},
+	}
+	if err := indexer.Add(secret); err != nil {
+		t.Fatal(err)
+	}
+	return credentialmanager.NewCredentialManager("vsphere-creds", "kube-system", "", corelisters.NewSecretLister(indexer))
+}
+
+func TestRefreshCredentials(t *testing.T) {
+	const server = "10.0.0.1"
+	connMgr := &ConnectionManager{
+		credentialManagers: map[string]*credentialmanager.CredentialManager{
+			"vc-secret": newTestCredentialManager(t, server, "user", "new"),
+		},
+	}
+	tests := []struct {
+		name         string
+		secretRef    string
+		rejected     string
+		want         bool
+		wantPassword string
+	}{
+		{name: "secret holds other credentials", secretRef: "vc-secret", rejected: "old", want: true, wantPassword: "new"},
+		{name: "secret holds the rejected credentials", secretRef: "vc-secret", rejected: "new", want: false, wantPassword: "new"},
+		{name: "no credential manager", secretRef: "missing", rejected: "old", want: false, wantPassword: "old"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			vsi := &VSphereInstance{
+				Conn: &vclib.VSphereConnection{Username: "user", Password: tc.rejected},
+				Cfg:  &vcfg.VirtualCenterConfig{VCenterIP: server, SecretRef: tc.secretRef},
+			}
+			if got := connMgr.refreshCredentials(vsi, "user", tc.rejected); got != tc.want {
+				t.Errorf("refreshCredentials() = %v, want %v", got, tc.want)
+			}
+			if vsi.Conn.Password != tc.wantPassword {
+				t.Errorf("connection password = %q, want %q", vsi.Conn.Password, tc.wantPassword)
+			}
+		})
+	}
+}
+
+func TestLookupZoneByMorefRetriesRejectedLogin(t *testing.T) {
+	tests := []struct {
+		name          string
+		secretIsStale bool
+	}{
+		{name: "secret holds the new password"},
+		{name: "secret still holds the rejected password", secretIsStale: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			config, cleanup := configFromSimWithLogin(new(tls.Config), true, false, url.UserPassword("vc-user", "new-password"))
+			defer cleanup()
+			connMgr := NewConnectionManager(&config.Config, nil, nil)
+			defer connMgr.Logout()
+			ctx := context.Background()
+			vsi := connMgr.VsphereInstanceMap[config.Global.VCenterIP]
+			if err := connMgr.Connect(ctx, vsi); err != nil {
+				t.Fatalf("Failed to Connect to vSphere: %s", err)
+			}
+
+			// The SOAP session stays valid, but the REST login now sends a password vCenter rejects.
+			user, password := vsi.Conn.Username, vsi.Conn.Password
+			stale := "stale-" + password
+			vsi.Conn.UpdateCredentials(user, stale, "", "")
+			secretPassword := password
+			if tc.secretIsStale {
+				secretPassword = stale
+			}
+			connMgr.credentialManagers[vsi.Cfg.SecretRef] = newTestCredentialManager(t, vsi.Cfg.VCenterIP, user, secretPassword)
+
+			host := config.Map.Any("HostSystem").(*simulator.HostSystem)
+			_, err := connMgr.LookupZoneByMoref(ctx, config.Global.VCenterIP, host.Reference(), "", "")
+			if tc.secretIsStale {
+				if !rest.IsStatusError(err, http.StatusUnauthorized) {
+					t.Fatalf("LookupZoneByMoref() = %v, want 401 Unauthorized", err)
+				}
+				if vsi.Conn.Password != stale {
+					t.Errorf("connection password = %q, want it unchanged", vsi.Conn.Password)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LookupZoneByMoref() = %v, want the login retried with the password from the secret", err)
+			}
+			if vsi.Conn.Password != password {
+				t.Errorf("connection password = %q, want the one from the secret", vsi.Conn.Password)
+			}
+		})
 	}
 }
