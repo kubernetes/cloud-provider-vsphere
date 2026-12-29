@@ -79,15 +79,10 @@ func (cm *ConnectionManager) WhichVCandDCByNodeID(ctx context.Context, nodeID st
 	globalErr = nil
 
 	setGlobalErr := func(err error) {
+		errCopy := err
 		globalErrMutex.Lock()
-		globalErr = &err
+		globalErr = &errCopy
 		globalErrMutex.Unlock()
-	}
-
-	setVMFound := func(found bool) {
-		mutex.Lock()
-		vmFound = found
-		mutex.Unlock()
 	}
 
 	getVMFound := func() bool {
@@ -194,6 +189,7 @@ func (cm *ConnectionManager) WhichVCandDCByNodeID(ctx context.Context, nodeID st
 				if err != nil {
 					klog.Errorf("Error collecting properties for vm=%+v in vc=%s and datacenter=%s: %v",
 						vm, res.vc, res.datacenter.Name(), err)
+					setGlobalErr(err)
 					continue
 				}
 
@@ -209,20 +205,31 @@ func (cm *ConnectionManager) WhichVCandDCByNodeID(ctx context.Context, nodeID st
 					nodeID, vm, res.vc, res.datacenter.Name())
 				klog.V(2).Infof("Hostname: %s, UUID: %s", hostName, UUID)
 
-				vmInfo = &VMDiscoveryInfo{TenantRef: res.tenantRef, DataCenter: res.datacenter, VM: vm, VcServer: res.vc,
-					UUID: UUID, NodeName: hostName}
-				setVMFound(true)
+				mutex.Lock()
+				if !vmFound {
+					vmInfo = &VMDiscoveryInfo{TenantRef: res.tenantRef, DataCenter: res.datacenter, VM: vm, VcServer: res.vc,
+						UUID: UUID, NodeName: hostName}
+					vmFound = true
+				}
+				mutex.Unlock()
 				break
 			}
 			wg.Done()
 		}()
 	}
 	wg.Wait()
-	if vmFound {
-		return vmInfo, nil
+	mutex.Lock()
+	found := vmFound
+	info := vmInfo
+	mutex.Unlock()
+	if found {
+		return info, nil
 	}
-	if globalErr != nil {
-		return nil, *globalErr
+	globalErrMutex.Lock()
+	gErr := globalErr
+	globalErrMutex.Unlock()
+	if gErr != nil {
+		return nil, *gErr
 	}
 
 	klog.V(4).Infof("WhichVCandDCByNodeID: %q vm not found", myNodeID)
