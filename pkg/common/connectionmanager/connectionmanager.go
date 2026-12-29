@@ -165,6 +165,30 @@ func (connMgr *ConnectionManager) Connect(ctx context.Context, vcInstance *VSphe
 	return vcInstance.Conn.Connect(ctx)
 }
 
+// refreshCredentials reads the credentials of vcInstance from its credential manager again and
+// reports whether they differ from the rejected ones, in which case the connection now uses them.
+func (connMgr *ConnectionManager) refreshCredentials(vcInstance *VSphereInstance, rejectedUser, rejectedPassword string) bool {
+	connMgr.Lock()
+	defer connMgr.Unlock()
+	credMgr := connMgr.credentialManagers[vcInstance.Cfg.SecretRef]
+	if credMgr == nil {
+		klog.Errorf("Unable to find credential manager for vcServer=%s credentialHolder=%s", vcInstance.Cfg.VCenterIP, vcInstance.Cfg.SecretRef)
+		return false
+	}
+	credentials, err := credMgr.GetCredential(vcInstance.Cfg.VCenterIP)
+	if err != nil {
+		klog.Errorf("Failed to get credentials from Secret Credential Manager with err: %v", err)
+		return false
+	}
+	if credentials.User == rejectedUser && credentials.Password == rejectedPassword {
+		klog.Errorf("vCenter %s rejected the login and the secret holds the same credentials, not retrying", vcInstance.Cfg.VCenterIP)
+		return false
+	}
+	klog.V(2).Infof("vCenter %s rejected the login, retrying with the credentials from the secret", vcInstance.Cfg.VCenterIP)
+	vcInstance.Conn.UpdateCredentials(credentials.User, credentials.Password, credentials.VCSessionManagerURL, credentials.VCSessionManagerToken)
+	return true
+}
+
 // Logout closes existing connections to remote vCenter endpoints.
 func (connMgr *ConnectionManager) Logout() {
 	for _, vsphereIns := range connMgr.VsphereInstanceMap {

@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/tls"
 	"log"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -48,6 +49,12 @@ func configFromSim(multiDc bool) (*TestConfig, func()) {
 // The vcsim instance is configured with a tls.Config. The returned client
 // config can be configured to allow/decline insecure connections.
 func configFromSimWithTLS(tlsConfig *tls.Config, insecureAllowed bool, multiDc bool) (*TestConfig, func()) {
+	return configFromSimWithLogin(tlsConfig, insecureAllowed, multiDc, nil)
+}
+
+// configFromSimWithLogin is configFromSimWithTLS with a vcsim that only accepts the given
+// login. Without one, vcsim takes any user name and password.
+func configFromSimWithLogin(tlsConfig *tls.Config, insecureAllowed bool, multiDc bool, login *url.Userinfo) (*TestConfig, func()) {
 	cfg := &TestConfig{}
 	model := simulator.VPX()
 
@@ -69,6 +76,9 @@ func configFromSimWithTLS(tlsConfig *tls.Config, insecureAllowed bool, multiDc b
 	model.Service.RegisterEndpoints = true
 
 	model.Service.TLS = tlsConfig
+	if login != nil {
+		model.Service.Listen = &url.URL{User: login}
+	}
 	s := model.Service.NewServer()
 
 	cfg.Global.InsecureFlag = insecureAllowed

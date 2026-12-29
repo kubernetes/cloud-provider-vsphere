@@ -19,6 +19,7 @@ package connectionmanager
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -290,16 +291,18 @@ func (cm *ConnectionManager) getDIFromMultiVCorDC(ctx context.Context,
 	return nil, vclib.ErrNoZoneRegionFound
 }
 
-func withTagsClient(ctx context.Context, connection *vclib.VSphereConnection, f func(c *rest.Client) error) error {
+// withTagsClient runs f with a REST client logged in to the vCenter of connection. The bool
+// reports whether vCenter rejected the login credentials, in which case f was not called.
+func withTagsClient(ctx context.Context, connection *vclib.VSphereConnection, f func(c *rest.Client) error) (bool, error) {
 	c := rest.NewClient(connection.Client)
 	if connection.SessionManagerURL != "" {
 		c.SessionID(connection.Client.SessionCookie().Value)
-		return f(c)
+		return false, f(c)
 	}
 
 	signer, err := connection.Signer(ctx, connection.Client)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if signer == nil {
 		user := url.UserPassword(connection.Username, connection.Password)
@@ -308,7 +311,7 @@ func withTagsClient(ctx context.Context, connection *vclib.VSphereConnection, f 
 		err = c.LoginByToken(c.WithSigner(ctx, signer))
 	}
 	if err != nil {
-		return err
+		return rest.IsStatusError(err, http.StatusUnauthorized), err
 	}
 
 	defer func() {
@@ -316,7 +319,22 @@ func withTagsClient(ctx context.Context, connection *vclib.VSphereConnection, f 
 			klog.Errorf("failed to logout: %v", err)
 		}
 	}()
-	return f(c)
+	return false, f(c)
+}
+
+// withRefreshedTagsClient runs withTagsClient for vsi. The REST login does not go through
+// Connect, so it never picked up a password changed in the secret. A rejected login is
+// retried once, and only when the secret holds other credentials: every failed login
+// counts toward the vCenter account lockout.
+func (cm *ConnectionManager) withRefreshedTagsClient(ctx context.Context, vsi *VSphereInstance, f func(c *rest.Client) error) error {
+	cm.Lock()
+	user, password := vsi.Conn.Username, vsi.Conn.Password
+	cm.Unlock()
+	rejected, err := withTagsClient(ctx, vsi.Conn, f)
+	if rejected && cm.refreshCredentials(vsi, user, password) {
+		_, err = withTagsClient(ctx, vsi.Conn, f)
+	}
+	return err
 }
 
 // LookupZoneByMoref searches for a zone using the provided managed object reference.
@@ -332,7 +350,7 @@ func (cm *ConnectionManager) LookupZoneByMoref(ctx context.Context, tenantRef st
 		return nil, err
 	}
 
-	err := withTagsClient(ctx, vsi.Conn, func(c *rest.Client) error {
+	err := cm.withRefreshedTagsClient(ctx, vsi, func(c *rest.Client) error {
 		client := tags.NewManager(c)
 
 		pc := vsi.Conn.Client.ServiceContent.PropertyCollector
