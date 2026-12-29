@@ -80,7 +80,7 @@ deps:
 ################################################################################
 # Ensure the version is injected into the binaries via a linker flag.
 export VERSION ?= $(shell git describe --always --dirty)
-GO_VERSION ?= 1.26.11
+GO_VERSION ?= 1.26.12
 
 .PHONY: version print-ccm-image go-version
 
