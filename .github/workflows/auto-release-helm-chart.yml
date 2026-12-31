@@ -32,7 +32,7 @@ jobs:
 
       # Install Helm
       - name: Install Helm
-        uses: azure/setup-helm@2c2de7d207e8c8faa1b2e11f21950dee9ff3a23a # tag=v5.0.1
+        uses: azure/setup-helm@6b4643a0785ef4eb18b893bbedd027bf25baa713 # tag=v5.0.1
         with:
           version: v3.4.0
 
